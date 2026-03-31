@@ -1,11 +1,18 @@
 import "./instrumentation.ts";
 import express from "express";
 import { logs, SeverityNumber } from "@opentelemetry/api-logs";
+import { trace, context } from "@opentelemetry/api";
+import { createRequire } from "module";
 import { encode } from "./encode.ts";
+
+// Load ioredis via require() so OTel auto-instrumentation can patch it
+const require = createRequire(import.meta.url);
+const Redis = require("ioredis");
 
 const app = express();
 const PORT = 3000;
 const logger = logs.getLogger("url-shortener");
+const redis = new Redis();
 
 app.use(express.json());
 
@@ -15,6 +22,8 @@ app.use((req, res, next) => {
   res.on("finish", () => {
     const duration = Date.now() - start;
     const severity = res.statusCode >= 400 ? SeverityNumber.WARN : SeverityNumber.INFO;
+    const span = trace.getSpan(context.active());
+    const spanContext = span?.spanContext();
     logger.emit({
       severityNumber: severity,
       body: `${req.method} ${req.originalUrl} ${res.statusCode} ${duration}ms`,
@@ -23,6 +32,11 @@ app.use((req, res, next) => {
         "http.route": req.route?.path ?? req.originalUrl,
         "http.status_code": res.statusCode,
         "http.duration_ms": duration,
+        ...(spanContext && {
+          "trace_id": spanContext.traceId,
+          "span_id": spanContext.spanId,
+          "trace_flags": spanContext.traceFlags,
+        }),
       },
     });
   });
@@ -33,7 +47,7 @@ const db = new Map<string, string>();
 let nextId = 1;
 
 // Write path: create a short URL
-app.post("/urls", (req, res) => {
+app.post("/urls", async (req, res) => {
   const { url, shortCode }: { url: string; shortCode?: string } = req.body;
 
   // Validate URL
@@ -61,13 +75,24 @@ app.post("/urls", (req, res) => {
   res.status(201).json({ shortCode: code, shortUrl: `http://localhost:${PORT}/${code}` });
 });
 
-// Read path: redirect to the long URL
-app.get("/:shortCode", (req, res) => {
-  const longUrl = db.get(req.params.shortCode);
+// Read path: check Redis first, fall through to Map
+app.get("/:shortCode", async (req, res) => {
+  const { shortCode } = req.params;
+
+  // Check cache first
+  const cached = await redis.get(shortCode);
+  if (cached) {
+    res.redirect(cached);
+    return;
+  }
+
+  // Cache miss — fall through to Map, backfill cache
+  const longUrl = db.get(shortCode);
   if (!longUrl) {
     res.status(404).json({ error: "Not found" });
     return;
   }
+  await redis.set(shortCode, longUrl);
   res.redirect(longUrl);
 });
 
