@@ -51,9 +51,3 @@ Scaffold with full detail: `roger/learning/scaffolds/2026-03-30-url-shortener.md
 - **OTel is optional until it works** — if Docker blocks progress,
   skip to load testing and come back.
 
-## What this is not
-
-This is not a distributed system. No sharding, no replication, no
-message queues, no Redis (unless you reach Phase 8). The video
-reference (Jordan Has No Life) shows where this architecture goes
-at scale. The build starts at single-server.
