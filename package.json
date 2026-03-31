@@ -17,6 +17,7 @@
     "@opentelemetry/exporter-metrics-otlp-http": "^0.214.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.214.0",
     "@opentelemetry/sdk-node": "^0.214.0",
-    "express": "^5.2.1"
+    "express": "^5.2.1",
+    "ioredis": "^5.10.1"
   }
 }
